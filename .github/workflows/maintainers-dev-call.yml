@@ -1,0 +1,75 @@
+name: Open maintainers dev call discussion
+
+on:
+  schedule:
+    - cron: '7 9 * * 4'
+      timezone: America/Chicago
+  workflow_dispatch:
+
+jobs:
+  open-discussion:
+    if: github.repository == 'bitcoindevkit/.github'
+    runs-on: ubuntu-latest
+    permissions:
+      discussions: write
+    concurrency: maintainers-dev-call
+    steps:
+      - name: Open the upcoming Wednesday agenda
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: America/Chicago
+        run: |
+          import json
+          import subprocess
+          from datetime import date, timedelta
+
+          def graphql(query, **variables):
+              command = ["gh", "api", "graphql", "-f", f"query={query}"]
+              for key, value in variables.items():
+                  command.extend(["-f", f"{key}={value}"])
+              return json.loads(subprocess.check_output(command))["data"]
+
+          today = date.today()
+          wednesday = today + timedelta(days=(2 - today.weekday()) % 7)
+          title = f"Maintainers Dev Call [{wednesday:%b} {wednesday.day}]"
+          # Titles omit the year. Only match threads opened near this call.
+          cutoff = (wednesday - timedelta(weeks=26)).isoformat()
+
+          query = """
+          query($cursor: String) {
+            repository(owner: "bitcoindevkit", name: ".github") {
+              id
+              discussionCategory(slug: "dev-calls") { id }
+              discussions(first: 50, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+                nodes { title url createdAt category { slug } }
+                pageInfo { hasNextPage endCursor }
+              }
+            }
+          }
+          """
+          variables = {}
+          while True:
+              repo = graphql(query, **variables)["repository"]
+              page = repo["discussions"]
+              for thread in page["nodes"]:
+                  if (thread["title"] == title and thread["category"]["slug"] == "dev-calls"
+                          and thread["createdAt"][:10] >= cutoff):
+                      print(f"Agenda already exists at {thread['url']}")
+                      raise SystemExit(0)
+              if not page["pageInfo"]["hasNextPage"] or page["nodes"][-1]["createdAt"][:10] < cutoff:
+                  break
+              variables["cursor"] = page["pageInfo"]["endCursor"]
+
+          mutation = """
+          mutation($repo: ID!, $category: ID!, $title: String!, $body: String!) {
+            createDiscussion(input: {repositoryId: $repo, categoryId: $category, title: $title, body: $body}) {
+              discussion { url }
+            }
+          }
+          """
+          result = graphql(
+              mutation, repo=repo["id"], category=repo["discussionCategory"]["id"], title=title,
+              body="Add discussion and agenda items to this thread",
+          )
+          print(result["createDiscussion"]["discussion"]["url"])
