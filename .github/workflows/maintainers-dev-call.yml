@@ -33,6 +33,12 @@ jobs:
           today = date.today()
           wednesday = today + timedelta(days=(2 - today.weekday()) % 7)
           title = f"Maintainers Dev Call [{wednesday:%b} {wednesday.day}]"
+          body = "\n".join([
+              f"**Time:** {wednesday:%A, %B} {wednesday.day}, {wednesday:%Y} at 18:30 UTC",
+              "**Location:** https://meet.jit.si/BDKMaintainerLedWeeklyCall",
+              "",
+              "Add discussion and agenda items to this thread",
+          ])
           # Titles omit the year. Only match threads opened near this call.
           cutoff = (wednesday - timedelta(weeks=26)).isoformat()
 
@@ -70,6 +76,6 @@ jobs:
           """
           result = graphql(
               mutation, repo=repo["id"], category=repo["discussionCategory"]["id"], title=title,
-              body="Add discussion and agenda items to this thread",
+              body=body,
           )
           print(result["createDiscussion"]["discussion"]["url"])
